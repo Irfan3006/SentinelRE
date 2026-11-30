@@ -1,0 +1,125 @@
+"""
+Script untuk memuat dan mengeksplorasi dataset Hugging Face:
+witfoo/precinct6-cybersecurity
+
+Dataset ini memiliki 5 konfigurasi (subset):
+- signals          : ~2.011.674 baris event keamanan live (~117 MB)
+- incident_signals : ~238.511 baris sinyal pemicu insiden (~10.5 MB)
+- graph_nodes      : ~47.585 node provenance graph (~4.3 MB)
+- graph_edges      : ~1.740.438 edge provenance graph (~35.8 MB)
+- attack_reports   : laporan serangan (MITRE ATT&CK) (~4.2 MB)
+
+Penggunaan:
+    python explore_precinct6.py                # jalankan semua 5 config
+    python explore_precinct6.py attack_reports signals  # jalankan config tertentu
+"""
+
+import argparse
+from datasets import load_dataset
+import pandas as pd
+
+DATASET_ID = "witfoo/precinct6-cybersecurity"
+ALL_CONFIGS = [
+    "attack_reports",
+    "graph_nodes",
+    "incident_signals",
+    "graph_edges",
+    "signals",
+]
+
+# Kolom kategorikal utama berdasarkan schema witfoo/precinct6-cybersecurity
+CANDIDATE_LABEL_COLS = [
+    "label_binary",
+    "origin",
+    "org_id",
+    "disposition_category",
+    "disposition",
+    "lifecycle_stage",
+    "mo_name",
+    "severity",
+    "type",
+    "node_type",
+    "edge_type",
+]
+
+
+def inspect_config(config_name: str, sample_rows: int = 3, streaming: bool = False) -> None:
+    print("=" * 80)
+    print(f"CONFIG: {config_name}")
+    print("=" * 80)
+
+    if streaming:
+        ds = load_dataset(DATASET_ID, name=config_name, split="train", streaming=True)
+        rows = []
+        for i, row in enumerate(ds):
+            rows.append(row)
+            if i + 1 >= sample_rows:
+                break
+        df_sample = pd.DataFrame(rows)
+        print(f"Mode        : Streaming (menampilkan {len(df_sample)} baris pertama)")
+        print(f"Kolom ({len(df_sample.columns)}): {list(df_sample.columns)}")
+        print("\nContoh data:")
+        print(df_sample.head(sample_rows).to_string())
+        print()
+        return
+
+    ds = load_dataset(DATASET_ID, name=config_name, split="train")
+    print(f"Jumlah baris: {len(ds):,}")
+    print(f"Kolom ({len(ds.column_names)}): {ds.column_names}")
+    print(f"Schema      : {ds.features}")
+
+    df_head = ds.select(range(min(sample_rows, len(ds)))).to_pandas()
+    print(f"\n{len(df_head)} baris pertama:")
+    pd.set_option("display.max_columns", None)
+    pd.set_option("display.width", 140)
+    pd.set_option("display.max_colwidth", 80)
+    print(df_head.to_string(index=False))
+
+    # Tampilkan distribusi nilai pada kolom kunci yang tersedia
+    found_cols = [c for c in CANDIDATE_LABEL_COLS if c in ds.column_names]
+    if found_cols:
+        print("\nDistribusi kolom kunci (top 10):")
+        for col in found_cols:
+            series = pd.Series(ds[col])
+            counts = series.value_counts(dropna=False).head(10)
+            print(f"\n  [{col}] (unique={series.nunique(dropna=False):,}):")
+            for k, v in counts.items():
+                print(f"    {k}: {v:,}")
+    print()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=f"Muat dan eksplorasi {DATASET_ID}")
+    parser.add_argument(
+        "configs",
+        nargs="*",
+        default=ALL_CONFIGS,
+        help=f"Nama config yang akan dijalankan. Pilihan: {', '.join(ALL_CONFIGS)}",
+    )
+    parser.add_argument(
+        "--streaming",
+        action="store_true",
+        help="Gunakan mode streaming tanpa mengunduh penuh",
+    )
+    parser.add_argument(
+        "--rows",
+        type=int,
+        default=3,
+        help="Jumlah baris contoh yang ditampilkan (default: 3)",
+    )
+    args = parser.parse_args()
+
+    print(f"Dataset: {DATASET_ID}")
+    print(f"Configs: {args.configs}\n")
+
+    for cfg in args.configs:
+        if cfg not in ALL_CONFIGS:
+            print(f"[SKIP] Config tidak dikenal: '{cfg}'. Pilihan: {ALL_CONFIGS}")
+            continue
+        inspect_config(cfg, sample_rows=args.rows, streaming=args.streaming)
+
+    print("Selesai! Dataset tersimpan di cache Hugging Face lokal.")
+
+
+if __name__ == "__main__":
+    main()
